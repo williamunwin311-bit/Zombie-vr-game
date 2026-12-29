@@ -113,16 +113,16 @@ const hands=[0,1].map(i=>{const c=renderer.xr.getController(i),h=new T.Group();r
 function buzz(u,s,ms){const a=u.pad&&u.pad.hapticActuators;if(a&&a[0])a[0].pulse(s,ms);}
 
 // Gorilla-style movement: long virtual arms push off the ground
-const vel=V(0,0,0);
-function move(head,dt){const push=V(0,0,0);let n=0;
+const vel=V(0,0,0);let drop=0;
+function move(head,dt){if(!drop&&head.y>.5)drop=Math.max(.01,head.y-.95);const floor=-Math.max(0,Math.min(drop,head.y-.3));const push=V(0,0,0);let n=0;
  for(const u of hands){if(!u.live){u.touch=false;continue;}
-  u.h.position.copy(u.c.position).sub(head).multiplyScalar(1.8).add(head);u.h.quaternion.copy(u.c.quaternion);
+  u.h.position.copy(u.c.position);u.h.quaternion.copy(u.c.quaternion);
   const down=rig.position.y+u.h.position.y<.08;
   if(down){if(u.touch)push.add(u.prev).sub(u.h.position);else{sfx.slap();buzz(u,.4,30);}n++;}
   u.touch=down;u.prev.copy(u.h.position);}
  if(n){push.divideScalar(n);rig.position.add(push);vel.copy(push).divideScalar(dt).clampLength(0,7);}
  else{vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt);}
- if(rig.position.y<=0){rig.position.y=0;if(!n){vel.y=0;vel.multiplyScalar(Math.max(0,1-dt*6));}}
+ if(rig.position.y<=floor){rig.position.y=floor;if(!n){vel.y=0;vel.multiplyScalar(Math.max(0,1-dt*6));}}
  const r=Math.hypot(rig.position.x,rig.position.z);if(r>30){rig.position.x*=30/r;rig.position.z*=30/r;}
  for(const u of hands)u.h.position.y=Math.max(u.h.position.y,-rig.position.y+.04);}
 
