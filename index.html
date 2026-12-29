@@ -77,12 +77,12 @@ function spawn(){const g=new T.Group(),skin=[0x8a9f6a,0x9aa58c,0x748a68][R()*3|0
 function animate(z,dt,me){const p=z.g.position;
  if(z.rise<1){z.rise+=dt*.6;p.y=-1.8*(1-Math.min(1,z.rise));z.arms.forEach(a=>a[0].rotation.x=-2.8);return;}
  const dx=me.x-p.x,dz=me.z-p.z,d=Math.hypot(dx,dz);let turn=Math.atan2(dx,dz)-z.g.rotation.y;turn=Math.atan2(Math.sin(turn),Math.cos(turn));z.g.rotation.y+=turn*Math.min(1,dt*2.5);
- const near=d<1.1,s=Math.sin(z.t),before=s;z.t+=dt*z.speed*5;
- if(!near){const step=z.speed*dt*(.5+Math.abs(Math.cos(z.t)));p.x+=Math.sin(z.g.rotation.y)*step;p.z+=Math.cos(z.g.rotation.y)*step;}
+ if(z.cd>0)z.cd-=dt;const near=d<1.1,s=Math.sin(z.t),before=s;z.t+=dt*z.speed*5;
+ if(!near){const step=(z.crawl?.4:1)*z.speed*dt*(.5+Math.abs(Math.cos(z.t)));p.x+=Math.sin(z.g.rotation.y)*step;p.z+=Math.cos(z.g.rotation.y)*step;}
  if(before*Math.sin(z.t)<0&&d<9)sfx.step(p);
  z.legs.forEach(([hip,knee],i)=>{const q=z.t+i*Math.PI,a=near?0:(i?z.limp:1);hip.rotation.x=-Math.sin(q)*.55*a;knee.rotation.x=Math.max(0,Math.cos(q))*.9*a;});
  z.hips.position.y=.92-Math.abs(s)*.06;z.hips.rotation.z=s*.09*(2-z.limp);z.spine.rotation.set(z.lean+Math.sin(z.t*2)*.06,s*.18,-s*.07);z.neck.rotation.set(-z.lean*.6,Math.sin(z.t*.37)*.3,Math.sin(z.t*.53)*.35);
- z.atk=near?z.atk+dt*4:0;
+ if(z.crawl){z.hips.position.y=.3;z.spine.rotation.x=1.2;z.neck.rotation.x=-1;}z.atk=near?z.atk+dt*4:0;
  z.arms.forEach(([sh,el],i)=>{sh.rotation.x=near?-1.5-Math.sin(z.atk+i*3.14)*.8:-1.25+Math.sin(z.t+i*2)*.25-i*(1-z.limp);el.rotation.x=-.35-Math.abs(Math.sin(z.t*.7+i))*.4;});
  if(near&&Math.abs(me.y-p.y-1.3)<1.2){health-=10*dt;}
  if(R()<dt*.18)sfx.groan(V(p.x,1.5,p.z));}
@@ -92,7 +92,7 @@ let tex;const ctxCanvas=document.createElement('canvas');ctxCanvas.width=512;ctx
 const panel=mesh(new T.PlaneGeometry(1.3,.49),new T.MeshBasicMaterial({map:tex,transparent:true,depthTest:false,fog:false}),0,2,-2.5);panel.renderOrder=9;
 function draw(){cx.clearRect(0,0,512,192);cx.textAlign='center';cx.fillStyle='#e8f1d8';cx.font='bold 40px Georgia';
  if(playing){cx.fillText('Wave '+wave+'   Score '+score,256,60);cx.fillStyle='#d4483b';cx.fillRect(106,100,Math.max(0,health)*3,20);}
- else{cx.fillText(score===undefined?'Graveyard Shift':'You died. Score '+score,256,70);cx.font='28px Georgia';cx.fillText('Trigger to play. Push the ground to move.',256,135);}tex.needsUpdate=true;}
+ else{cx.fillText(score===undefined?'Graveyard Shift':'You died. Score '+score,256,70);cx.font='28px Georgia';cx.fillText('Trigger to play. Version 4: sword',256,135);}tex.needsUpdate=true;}
 function start(){zombies.concat(dead).forEach(z=>scene.remove(z.g));zombies=[];dead=[];health=100;score=0;wave=1;toSpawn=4;spawnT=1;playing=true;rig.position.set(0,0,0);draw();}
 
 // Hands, guns, shooting
@@ -101,22 +101,50 @@ function fire(o,dir){sfx.shot();flash.position.copy(o).addScaledVector(dir,.25);
  if(!playing){start();return;}
  scene.updateMatrixWorld();ray.set(o,dir);const hit=ray.intersectObjects(zombies.map(z=>z.g),true)[0];if(!hit)return;
  let n=hit.object,headshot=false;while(!zombies.some(z=>z.g===n)){if(zombies.some(z=>z.head===n))headshot=true;n=n.parent;}
- const z=zombies.find(z=>z.g===n);z.hp-=headshot?3:1;sfx.hit(hit.point);sprite.puffs.push(sprite(0x99ff55,.8,.3,hit.point.x,hit.point.y,hit.point.z));
+ const z=zombies.find(z=>z.g===n);z.hp-=headshot?3:1;bleed(hit.point,35);sfx.hit(hit.point);sprite.puffs.push(sprite(0x99ff55,.8,.3,hit.point.x,hit.point.y,hit.point.z));
  if(z.hp<=0){zombies.splice(zombies.indexOf(z),1);z.fall=0;dead.push(z);sfx.groan(hit.point);score+=headshot?20:10;draw();}}
 sprite.puffs=[];
-const hands=[0,1].map(i=>{const c=renderer.xr.getController(i),h=new T.Group();rig.add(c,h);
+const hands=[0,1].map(i=>{const c=renderer.xr.getController(i),h=new T.Group();const g=renderer.xr.getControllerGrip(i);rig.add(c,g,h);
  mesh(S(.07),0x6b4a32,0,-.03,.03,h).scale.set(1,.8,1.2);for(let f=-1;f<2;f++)mesh(C(.017,.017,.08,6),0x6b4a32,f*.038,-.04,-.05,h).rotation.x=Math.PI/2;
+ if(i===0){
  mesh(B(.05,.07,.24),0x9aa3ad,0,.03,-.08,h);mesh(C(.016,.016,.14),0x30343a,0,.045,-.24,h).rotation.x=Math.PI/2;mesh(B(.004,.004,3),new T.MeshBasicMaterial({color:0xff5040,transparent:true,opacity:.3}),0,.045,-1.8,h);
- const u={c,h,prev:V(),touch:false,live:false};
+ }else{mesh(C(.022,.022,.16),0x3a2a1a,0,0,-.02,h).rotation.x=Math.PI/2;mesh(B(.18,.04,.03),0xb8953a,0,0,-.11,h);mesh(B(.012,.05,.75),new T.MeshPhongMaterial({color:0xdfe6ee,shininess:90,emissive:0x222a33}),0,0,-.5,h);}
+ const u={sword:i===1,tip:V(),c,g,h,prev:V(),touch:false,live:false};
  c.addEventListener('connected',e=>{u.pad=e.data.gamepad;u.live=true;});c.addEventListener('disconnected',()=>u.live=false);
- c.addEventListener('selectstart',()=>{rig.updateMatrixWorld(true);const q=h.getWorldQuaternion(new T.Quaternion());fire(h.localToWorld(V(0,.045,-.3)),V(0,0,-1).applyQuaternion(q));buzz(u,.8,60);});return u;});
+ c.addEventListener('selectstart',()=>{if(u.sword){if(!playing)start();return;}rig.updateMatrixWorld(true);const q=h.getWorldQuaternion(new T.Quaternion());fire(h.localToWorld(V(0,.045,-.3)),V(0,0,-1).applyQuaternion(q));buzz(u,.8,60);});return u;});
 function buzz(u,s,ms){const a=u.pad&&u.pad.hapticActuators;if(a&&a[0])a[0].pulse(s,ms);}
+
+// Blood and chopping
+const N=500,bp=new Float32Array(N*3).fill(-9),bv=[...Array(N)].map(()=>V(0,0,0));let bi=0;
+const bg=new T.BufferGeometry();bg.setAttribute('position',new T.BufferAttribute(bp,3));
+const drops=new T.Points(bg,new T.PointsMaterial({color:0xa30a0a,size:.05}));drops.frustumCulled=false;scene.add(drops);
+const splats=[],splatGeo=new T.CircleGeometry(1,10);
+function splat(x,z){const m=mesh(splatGeo,new T.MeshBasicMaterial({color:0x4a0505,transparent:true,opacity:.85,depthWrite:false}),x,.01+R()*.005,z);m.rotation.x=-Math.PI/2;m.scale.setScalar(.06+R()*.18);splats.push(m);if(splats.length>60)scene.remove(splats.shift());}
+function bleed(p,n){for(let i=0;i<n;i++){bp.set([p.x,p.y,p.z],bi*3);bv[bi].set(R()-.5,R()*.8,R()-.5).multiplyScalar(3);bi=(bi+1)%N;}splat(p.x+R()-.5,p.z+R()-.5);}
+let gibs=[];
+function sever(part){scene.attach(part);gibs.push({o:part,t:0,v:V((R()-.5)*3,1+R()*2,(R()-.5)*3)});}
+function kill(z,pts){zombies.splice(zombies.indexOf(z),1);z.fall=0;dead.push(z);score+=pts;draw();}
+function slice(z,p){
+ const parts=[[z.neck,.17,.2,'head']];z.arms.forEach(a=>parts.push([a[1],-.16,.17],[a[0],-.16,.16]));z.legs.forEach(l=>parts.push([l[1],-.2,.18,'leg'],[l[0],-.2,.18,'leg']));
+ for(const [o,y,rad,kind] of parts){if(o.parent===scene)continue;const c=o.localToWorld(V(0,y,0));if(c.distanceTo(p)>rad)continue;
+  sever(o);bleed(c,60);sfx.hit(c);z.cd=.25;if(kind=='leg')z.crawl=true;z.hp-=1;
+  if(kind=='head'||z.hp<=0)kill(z,kind=='head'?25:15);return true;}
+ const c=z.spine.localToWorld(V(0,.3,0));if(c.distanceTo(p)>.27)return false;
+ bleed(c,30);sfx.hit(c);z.cd=.4;if(--z.hp<=0)kill(z,10);return true;}
+function swords(dt){rig.updateMatrixWorld(true);for(const u of hands){if(!u.sword||!u.live)continue;
+ const tip=u.h.localToWorld(V(0,0,-.87)),local=tip.clone().sub(rig.position),fast=local.distanceTo(u.prevTip||local)/dt>1.5;u.prevTip=local;
+ if(!fast){u.tip.copy(tip);continue;}
+ for(const z of [...zombies]){if(z.cd>0||z.rise<1)continue;z.g.updateMatrixWorld(true);
+  search:for(let k=0;k<=4;k++){const along=u.h.localToWorld(V(0,0,-.2-k*.17));for(const p of [along,along.clone().lerp(u.tip,.5*k/4)])if(slice(z,p)){buzz(u,1,80);break search;}}}
+ u.tip.copy(tip);}}
+function gore(dt){for(let i=0;i<N;i++){if(bp[i*3+1]<=.02)continue;bv[i].y-=9.8*dt;bp[i*3]+=bv[i].x*dt;bp[i*3+1]+=bv[i].y*dt;bp[i*3+2]+=bv[i].z*dt;}bg.attributes.position.needsUpdate=true;
+ gibs=gibs.filter(g=>{g.t+=dt;g.v.y-=9.8*dt;g.o.position.addScaledVector(g.v,dt);if(g.o.position.y<.1){g.o.position.y=.1;g.v.set(0,0,0);}else g.o.rotation.x+=dt*6;if(g.t<6)return true;scene.remove(g.o);return false;});}
 
 // Gorilla-style movement: long virtual arms push off the ground
 const vel=V(0,0,0);let drop=0;
-function move(head,dt){if(!drop&&head.y>.5)drop=Math.max(.01,head.y-.95);const floor=-Math.max(0,Math.min(drop,head.y-.3));const push=V(0,0,0);let n=0;
+function move(head,dt){if(!drop&&head.y>.5)drop=Math.max(.01,head.y-.85);const floor=-Math.max(0,Math.min(drop,head.y-.3));const push=V(0,0,0);let n=0;
  for(const u of hands){if(!u.live){u.touch=false;continue;}
-  u.h.position.copy(u.c.position);u.h.quaternion.copy(u.c.quaternion);
+  u.h.position.copy(u.g.position);u.h.quaternion.copy(u.c.quaternion);
   const down=rig.position.y+u.h.position.y<.08;
   if(down){if(u.touch)push.add(u.prev).sub(u.h.position);else{sfx.slap();buzz(u,.4,30);}n++;}
   u.touch=down;u.prev.copy(u.h.position);}
@@ -153,8 +181,8 @@ renderer.setAnimationLoop((ts,frame)=>{const dt=Math.max(.001,Math.min(clock.get
  if(playing){spawnT-=dt;const before=Math.ceil(health);
   if(toSpawn&&spawnT<0&&zombies.length<8){spawn();toSpawn--;spawnT=Math.max(.7,2.5-wave*.2);}
   if(!toSpawn&&!zombies.length){wave++;toSpawn=3+wave*2;spawnT=3;health=Math.min(100,health+25);draw();}
-  zombies.forEach(z=>animate(z,dt,me));if(Math.ceil(health)!==before)draw();
+  zombies.forEach(z=>animate(z,dt,me));swords(dt);if(Math.ceil(health)!==before)draw();
   if(health<40&&(beat-=dt)<0){sfx.heart();beat=.9;}
   if(health<=0){playing=false;draw();}}
- renderer.render(scene,camera);});
+ gore(dt);renderer.render(scene,camera);});
 </script></body></html>
